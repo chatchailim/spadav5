@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>ดึง AI กลับบ้าน</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+:root{
+  --bg:#0c1a17; --bg2:#12261f; --card:#17302a; --line:#2a4a41;
+  --ink:#eaf1ee; --muted:#9fb8b0; --accent:#56c6a2; --accent2:#2f8f73;
+  --warm:#f2b84b; --hot:#ff7a59; --blue:#7fb1e0;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1920px;height:1080px;overflow:hidden;background:var(--bg)}
+body{font-family:'Sarabun',Loma,sans-serif;color:var(--ink)}
+svg text{font-family:'Prompt',Loma,sans-serif}
+h1,h2,h3,.k,.num,.cap,.lbl,.tag,.stamp,.brand,.ctr{font-family:'Prompt',Loma,sans-serif}
+#stage{position:absolute;inset:0;overflow:hidden}
+.bg{position:absolute;inset:0;background:
+  radial-gradient(1200px 700px at 80% 10%, rgba(86,198,162,.16), transparent 60%),
+  radial-gradient(900px 600px at 10% 90%, rgba(242,184,75,.10), transparent 60%),
+  linear-gradient(180deg,#0c1a17,#0a1512)}
+.grid{position:absolute;inset:0;opacity:.18;background-image:
+  linear-gradient(rgba(159,184,176,.18) 1px,transparent 1px),
+  linear-gradient(90deg,rgba(159,184,176,.18) 1px,transparent 1px);
+  background-size:80px 80px}
+.scene{position:absolute;inset:0;padding:110px 140px 230px;display:flex;flex-direction:column;gap:28px;opacity:0}
+.k{font-size:30px;font-weight:600;letter-spacing:3px;color:var(--accent);text-transform:uppercase}
+h1{font-size:104px;font-weight:700;line-height:1.12;white-space:pre-line}
+h2{font-size:72px;font-weight:700;line-height:1.18;white-space:pre-line}
+.sub{font-size:36px;color:var(--muted);line-height:1.5;max-width:1500px}
+.row{display:flex;gap:36px;align-items:stretch}
+.col{display:flex;flex-direction:column;gap:22px}
+.card{background:var(--card);border:2px solid var(--line);border-radius:28px;padding:36px 40px}
+.pt{display:flex;gap:22px;align-items:center;font-size:40px;line-height:1.35}
+.dot{width:22px;height:22px;border-radius:50%;background:var(--accent);flex:none;box-shadow:0 0 24px var(--accent)}
+.lbl{font-size:30px;font-weight:600;letter-spacing:1px}
+.cap{position:absolute;left:140px;right:140px;bottom:64px;min-height:120px;display:flex;align-items:center;justify-content:center;text-align:center;
+  font-size:40px;font-weight:400;line-height:1.45;color:#fff;background:rgba(6,14,12,.72);border:1px solid rgba(159,184,176,.25);border-radius:22px;padding:18px 40px}
+.bar{position:absolute;left:0;top:0;height:8px;background:linear-gradient(90deg,var(--accent),var(--warm))}
+.brand{position:absolute;right:140px;top:48px;font-size:24px;color:var(--muted);letter-spacing:2px}
+.ctr{position:absolute;left:140px;top:48px;font-size:24px;color:var(--muted);letter-spacing:2px}
+svg{overflow:visible}
+.num{font-size:120px;font-weight:700;color:var(--accent);line-height:1}
+.tag{display:inline-block;white-space:nowrap;font-size:26px;font-weight:600;padding:8px 22px;border-radius:999px}
+.ok{background:rgba(86,198,162,.18);color:var(--accent)} .plan{background:rgba(242,184,75,.18);color:var(--warm)}
+.stamp{margin:18px 0 26px 10px;font-weight:700;font-size:56px;color:var(--hot);border:6px solid var(--hot);border-radius:18px;padding:6px 26px;transform:rotate(-8deg);display:inline-block}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="bg"></div><div class="grid" id="grid"></div>
+  <div id="scenes"></div>
+  <div class="ctr" id="ctr"></div>
+  <div class="brand">SPADA · ONEVAULT · ONEMANOS SETBOX</div>
+  <div class="cap" id="cap"></div>
+  <div class="bar" id="bar"></div>
+</div>
+<script src="data.js"></script>
+<script>
+// ---------- deterministic timeline: everything is a pure function of t ----------
+const S = window.SCENES, T = window.TIMELINE; // T: [{start, dur, speechStart, speechDur}]
+const total = T.length ? T[T.length-1].start + T[T.length-1].dur : 0;
+const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+const ease=p=>1-Math.pow(1-p,3);
+const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+
+// element helper: data-in = seconds after scene start, data-a = animation type
+const A=(t,cls,html,inAt,a='up',extra='')=>`<div class="${cls}" data-in="${inAt}" data-a="${a}" ${extra}>${html}</div>`;
+
+function head(s, at=0){
+  return A(0,'k',esc(s.kicker),at,'fade') + (s.title.length>28||s.title.includes('\n')
+    ? A(0,'',`<h2>${esc(s.title)}</h2>`,at+0.25)
+    : A(0,'',`<h1>${esc(s.title)}</h1>`,at+0.25));
+}
+function points(list, at, step=0.9){
+  return `<div class="col">`+list.map((p,i)=>A(0,'pt',`<span class="dot"></span><span>${esc(p)}</span>`,at+i*step,'left')).join('')+`</div>`;
+}
+
+const B = {
+  tower(s){return `
+   <div class="row" style="flex:1;align-items:center;gap:80px">
+     <div class="col" style="flex:1.2">${head(s)}
+       ${A(0,'',`<span class="stamp">เราไม่ใช่เจ้าของตึก</span>`,4.5,'pop')}
+       ${A(0,'sub','ค่าเช่าขึ้นเมื่อไหร่ก็ได้ · ข้อมูลการเข้าออกของเราถูกนำไปใช้',7,'fade')}
+     </div>
+     <svg width="520" height="640" viewBox="0 0 520 640">
+       <g data-in="0.6" data-a="rise">
+        <rect x="110" y="60" width="300" height="560" rx="10" fill="#17302a" stroke="#56c6a2" stroke-width="4"/>
+        ${Array.from({length:8},(_,r)=>Array.from({length:4},(_,c)=>`<rect class="win" data-r="${r}" data-c="${c}" x="${140+c*66}" y="${100+r*62}" width="46" height="40" rx="4" fill="#56c6a2" opacity=".25"/>`).join('')).join('')}
+        <rect x="225" y="560" width="70" height="60" fill="#0c1a17" stroke="#56c6a2" stroke-width="3"/>
+       </g>
+       <g data-in="2.2" data-a="pop"><circle cx="420" cy="90" r="58" fill="#f2b84b"/><text x="420" y="110" font-size="64" text-anchor="middle" fill="#0c1a17" font-family="Prompt" font-weight="700">฿</text></g>
+       <g data-in="5.5" data-a="pop"><path d="M60 560 L60 330" stroke="#ff7a59" stroke-width="14" stroke-linecap="round"/><path d="M30 360 L60 310 L90 360" fill="none" stroke="#ff7a59" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/></g>
+     </svg>
+   </div>`},
+  cloud(s){return `
+   <div class="row" style="flex:1;align-items:center;gap:80px">
+     <div class="col" style="flex:1.1">${head(s)}${points(s.points,2.5,2.2)}</div>
+     <svg width="620" height="620" viewBox="0 0 620 620" id="cloudsvg">
+       <g data-in="0.4" data-a="fade">
+         <path d="M160 200 a90 90 0 0 1 170-40 a80 80 0 0 1 150 40 a70 70 0 0 1 -10 140 h-300 a70 70 0 0 1 -10-140z" fill="#17302a" stroke="#7fb1e0" stroke-width="4"/>
+         <text x="310" y="270" text-anchor="middle" font-family="Prompt" font-size="34" fill="#7fb1e0">เซิร์ฟเวอร์ของคนอื่น</text>
+       </g>
+       <g data-in="0.8" data-a="rise">
+         <path d="M210 600 v-120 l100-80 l100 80 v120z" fill="#17302a" stroke="#56c6a2" stroke-width="4"/>
+         <text x="310" y="570" text-anchor="middle" font-family="Prompt" font-size="32" fill="#56c6a2">ธุรกิจของเรา</text>
+       </g>
+       <g id="flow"></g>
+     </svg>
+   </div>`},
+  statement(s){return `
+   <div class="col" style="flex:1;justify-content:center;gap:40px">
+     ${A(0,'k',esc(s.kicker),0,'fade')}
+     ${A(0,'',`<h1 style="font-size:130px">${esc(s.title)}</h1>`,0.5,'up')}
+     ${A(0,'sub',esc(s.sub),3,'fade')}
+     <div class="row" style="gap:24px">${['ศิลปากร','ธรรมศาสตร์','หอการค้าไทย'].map((n,i)=>A(0,'card',`<span class="lbl">${n}</span>`,4+i*0.5,'pop','style="padding:18px 34px;border-radius:999px"')).join('')}</div>
+   </div>`},
+  vault(s){return `
+   <div class="row" style="flex:1;align-items:center;gap:90px">
+     <svg width="560" height="560" viewBox="0 0 560 560">
+       <g data-in="0.3" data-a="pop">
+        <circle cx="280" cy="280" r="250" fill="#17302a" stroke="#56c6a2" stroke-width="6"/>
+        <circle cx="280" cy="280" r="190" fill="none" stroke="#2a4a41" stroke-width="18" stroke-dasharray="30 18" id="dial"/>
+        <rect x="200" y="200" width="160" height="160" rx="20" fill="#0c1a17" stroke="#f2b84b" stroke-width="5"/>
+        ${[0,1,2,3].map(i=>`<rect x="${215+i*36}" y="182" width="12" height="20" fill="#f2b84b"/><rect x="${215+i*36}" y="358" width="12" height="20" fill="#f2b84b"/>`).join('')}
+        <text x="280" y="295" text-anchor="middle" font-family="Prompt" font-weight="700" font-size="44" fill="#f2b84b">AI</text>
+       </g>
+     </svg>
+     <div class="col" style="flex:1">${head(s)}${points(s.points,3,3.2)}
+       ${A(0,'sub','ผู้ช่วยหัวไว ที่ทำงานอยู่ในออฟฟิศเรา ห้ามหิ้วเอกสารกลับบ้าน',13,'fade')}</div>
+   </div>`},
+  split(s){const side=(o,c,at,ic)=>A(0,'card',`<div class="lbl" style="color:${c};margin-bottom:18px">${ic} ${esc(o.label)}</div>`+o.items.map(x=>`<div class="pt" style="font-size:38px"><span class="dot" style="background:${c};box-shadow:0 0 20px ${c}"></span>${esc(x)}</div>`).join(''),at,'up','style="flex:1;display:flex;flex-direction:column;gap:18px;border-color:'+c+'"');
+   return `${head(s)}<div class="row" style="margin-top:20px">${side(s.left,'#7fb1e0',2.5,'☁')}${side(s.right,'#56c6a2',6,'⌂')}</div>
+   ${A(0,'sub','<b style="color:#f2b84b">เราเป็นคนเลือกเอง</b> ว่างานไหนอยู่ฝั่งไหน',10,'fade')}`},
+  spaces(s){return `${head(s)}
+   <div class="row" style="margin-top:10px;align-items:center">
+     ${A(0,'card',`<div class="lbl" style="color:#f2b84b">WorkSpace · ของธุรกิจ</div><div class="pt" style="font-size:36px;margin-top:14px">ประวัติการบริการของร้าน</div><div class="pt" style="font-size:36px">เอกสารงาน · ใบเสร็จ · แผน</div>`,2.5,'left','style="flex:1;border-color:#f2b84b"')}
+     <svg width="200" height="200" viewBox="0 0 200 200"><g data-in="5" data-a="pop"><rect x="50" y="90" width="100" height="80" rx="14" fill="#0c1a17" stroke="#ff7a59" stroke-width="6"/><path d="M70 90 v-25 a30 30 0 0 1 60 0 v25" fill="none" stroke="#ff7a59" stroke-width="8"/></g></svg>
+     ${A(0,'card',`<div class="lbl" style="color:#56c6a2">PersonSpace · ของตัวบุคคล</div><div class="pt" style="font-size:36px;margin-top:14px">ไทม์ไลน์ชีวิต · เป้าหมาย</div><div class="pt" style="font-size:36px">แบ่งให้ธุรกิจเมื่อยินยอม</div>`,4,'right','style="flex:1;border-color:#56c6a2"')}
+   </div>
+   ${A(0,'sub','ผู้ดูแลที่ทำงานเปิดอ่าน PersonSpace ไม่ได้',9,'fade')}`},
+  pipeline(s){const n=s.steps.length;return `${head(s)}
+   <div style="position:relative;height:330px;margin-top:30px">
+     <svg width="1640" height="330" viewBox="0 0 1640 330" style="position:absolute;left:0;top:0">
+       <path d="M120 120 H1520" stroke="#2a4a41" stroke-width="10" stroke-linecap="round"/>
+       <path id="pipeFill" d="M120 120 H1520" stroke="#56c6a2" stroke-width="10" stroke-linecap="round" stroke-dasharray="1400" stroke-dashoffset="1400"/>
+       ${s.steps.map((st,i)=>`<g data-in="${3+i*3.2}" data-a="pop"><circle cx="${120+i*350}" cy="120" r="56" fill="#17302a" stroke="#56c6a2" stroke-width="6"/><text x="${120+i*350}" y="136" text-anchor="middle" font-family="Prompt" font-weight="700" font-size="44" fill="#56c6a2">${i+1}</text></g>`).join('')}
+       <g id="file"><rect x="-26" y="-34" width="52" height="68" rx="8" fill="#f2b84b"/><path d="M-14 -12 h28 M-14 2 h28 M-14 16 h18" stroke="#0c1a17" stroke-width="5"/></g>
+     </svg>
+     ${s.steps.map((st,i)=>A(0,'',`<div class="lbl" style="font-size:30px">${esc(st.t)}</div><div style="font-size:28px;color:var(--muted);margin-top:6px">${esc(st.d)}</div>`,3.3+i*3.2,'up',`style="position:absolute;top:200px;left:${120+i*350-150}px;width:300px;text-align:center"`)).join('')}
+   </div>`},
+  keys(s){const ks=[['#7fb1e0','ตารางกะ',true],['#f2b84b','สูตรเครื่องดื่ม',false],['#ff7a59','บัญชี',false]];return `${head(s)}
+   <div class="row" style="margin-top:20px;align-items:center;gap:60px">
+     <div class="col" style="flex:1;gap:20px">${ks.map((k,i)=>A(0,'card',`<div class="pt" style="font-size:32px;white-space:nowrap"><svg width="70" height="40" viewBox="0 0 70 40"><circle cx="18" cy="20" r="14" fill="none" stroke="${k[0]}" stroke-width="6"/><path d="M32 20 H66 M54 20 v12 M62 20 v8" stroke="${k[0]}" stroke-width="6"/></svg> พนักงานเสิร์ฟ → ${k[1]} <span class="tag ${k[2]?'ok':'plan'}" style="margin-left:auto">${k[2]?'เปิดได้':'เปิดไม่ได้'}</span></div>`,2+i*1.6,'left','style="padding:22px 32px"')).join('')}</div>
+     ${A(0,'card',`<div class="lbl" style="color:#f2b84b">Secret Broker</div><div class="num" style="font-size:72px;margin:14px 0;color:#f2b84b">AES-256-GCM</div><div style="font-size:30px;color:var(--muted)">ความลับที่สุดถูกเข้ารหัสก่อนเก็บ</div>`,9,'pop','style="flex:.9;border-color:#f2b84b"')}
+   </div>`},
+  numbers(s){return `${head(s)}
+   <div class="row" style="margin-top:30px">${s.stats.map((x,i)=>A(0,'card',`<div class="num">${esc(x.n)}</div><div style="font-size:34px;color:var(--muted);margin-top:16px">${esc(x.l)}</div>`,4+i*3,'pop','style="flex:1"')).join('')}</div>
+   ${A(0,'sub','Quantization: บีบโมเดลให้เล็กลง เสียความฉลาดไม่มาก',1.6,'fade')}`},
+  triangle(s){const P=[[410,60,'เร็ว','#7fb1e0'],[110,520,'ถูกต้อง','#56c6a2'],[710,520,'น่าเชื่อถือ','#f2b84b']];return `
+   <div class="row" style="flex:1;align-items:center;gap:60px">
+     <div class="col" style="flex:1">${head(s)}
+       ${A(0,'card',`<div class="lbl" style="color:#ff7a59">แชตบอตเขียนข่าว</div><div style="font-size:34px;margin-top:10px">เร็ว ✓ · แต่งเรื่องเอง ✗ · อ้างที่มาไม่ได้ ✗</div>`,7,'up','style="border-color:#ff7a59"')}</div>
+     <svg width="820" height="600" viewBox="0 0 820 600">
+       <path d="M410 60 L110 520 L710 520 Z" fill="none" stroke="#2a4a41" stroke-width="8" stroke-linejoin="round"/>
+       ${P.map((p,i)=>`<g data-in="${1.5+i*1.2}" data-a="pop"><circle cx="${p[0]}" cy="${p[1]}" r="92" fill="#17302a" stroke="${p[3]}" stroke-width="6"/><text x="${p[0]}" y="${p[1]+11}" text-anchor="middle" font-family="Prompt" font-weight="700" font-size="30" fill="${p[3]}">${p[2]}</text></g>`).join('')}
+       <g data-in="9" data-a="pop"><text x="410" y="360" text-anchor="middle" font-family="Prompt" font-weight="700" font-size="46" fill="#ff7a59">AI หลอน</text></g>
+     </svg>
+   </div>`},
+  gate(s){return `${head(s)}
+   <div style="position:relative;height:420px;margin-top:20px">
+     <svg width="1640" height="420" viewBox="0 0 1640 420" style="position:absolute;inset:0">
+       <g data-in="2" data-a="left"><rect x="20" y="70" width="460" height="280" rx="30" fill="#17302a" stroke="#7fb1e0" stroke-width="5"/></g>
+       <g data-in="3" data-a="right"><rect x="1160" y="70" width="460" height="280" rx="30" fill="#17302a" stroke="#56c6a2" stroke-width="5"/></g>
+       <g data-in="5" data-a="pop"><rect x="740" y="40" width="160" height="340" rx="24" fill="#0c1a17" stroke="#f2b84b" stroke-width="6"/>
+         <circle cx="820" cy="150" r="40" fill="none" stroke="#f2b84b" stroke-width="6"/><path d="M770 260 q50 -70 100 0" fill="none" stroke="#f2b84b" stroke-width="6"/></g>
+       <path d="M480 210 H740 M900 210 H1160" stroke="#2a4a41" stroke-width="8" stroke-dasharray="14 14"/>
+       <g id="facts"></g>
+       <g id="check" opacity="0"><circle cx="820" cy="330" r="30" fill="#56c6a2"/><path d="M806 330 l10 10 l20 -22" fill="none" stroke="#0c1a17" stroke-width="7" stroke-linecap="round"/></g>
+     </svg>
+     ${A(0,'',`<div class="lbl" style="white-space:pre-line;font-size:38px;text-align:center;color:#7fb1e0">${esc(s.left)}</div>`,2.3,'fade','style="position:absolute;left:20px;width:460px;top:150px"')}
+     ${A(0,'',`<div class="lbl" style="white-space:pre-line;font-size:38px;text-align:center;color:#56c6a2">${esc(s.right)}</div>`,3.3,'fade','style="position:absolute;left:1160px;width:460px;top:150px"')}
+     ${A(0,'',`<div class="lbl" style="font-size:30px;text-align:center;color:#f2b84b">${esc(s.gate)}</div>`,5.5,'fade','style="position:absolute;left:700px;width:240px;top:395px"')}
+   </div>`},
+  trust(s){return `${head(s)}${points(s.points,2.5,3.5)}
+   ${A(0,'card',`<span class="lbl" style="color:#ff7a59">ย้ำ</span> <span style="font-size:36px;margin-left:12px">${esc(s.note)}</span>`,13,'pop','style="border-color:#ff7a59;align-self:flex-start"')}`},
+  bridge(s){return `${head(s)}
+   <div style="position:relative;height:420px">
+     <svg width="1640" height="420" viewBox="0 0 1640 420" style="position:absolute;inset:0">
+       <g data-in="5" data-a="left"><ellipse cx="260" cy="300" rx="250" ry="80" fill="#17302a" stroke="#56c6a2" stroke-width="5"/></g>
+       <g data-in="6" data-a="right"><ellipse cx="1380" cy="300" rx="250" ry="80" fill="#17302a" stroke="#f2b84b" stroke-width="5"/></g>
+       <g data-in="2" data-a="fade"><path d="M470 270 Q820 60 1170 270" fill="none" stroke="#7fb1e0" stroke-width="10"/>
+         ${Array.from({length:11},(_,i)=>{const x=520+i*60;const y=270-Math.sin(Math.PI*(x-470)/700)*170;return `<path d="M${x} ${y} V${y+40}" stroke="#7fb1e0" stroke-width="5"/>`}).join('')}
+         <text x="820" y="40" text-anchor="middle" font-family="Prompt" font-weight="700" font-size="40" fill="#7fb1e0">SPADA</text></g>
+       <g id="did" opacity="0"><rect x="-60" y="-30" width="120" height="60" rx="14" fill="#f2b84b"/><text x="0" y="12" text-anchor="middle" font-family="Prompt" font-weight="700" font-size="32" fill="#0c1a17">DID</text></g>
+     </svg>
+     ${A(0,'',`<div class="lbl" style="white-space:pre-line;font-size:29px;line-height:1.35;text-align:center;color:#56c6a2">${esc(s.left)}</div>`,5.2,'fade','style="position:absolute;left:30px;width:460px;top:258px"')}
+     ${A(0,'',`<div class="lbl" style="white-space:pre-line;font-size:29px;line-height:1.35;text-align:center;color:#f2b84b">${esc(s.right)}</div>`,6.2,'fade','style="position:absolute;left:1150px;width:460px;top:258px"')}
+   </div>
+   ${A(0,'sub','ขอสิทธิ์เฉพาะเอกสารของโปรเจกต์ · ชีวิตส่วนตัวไม่ถูกเปิด',17,'fade')}`},
+  three(s){return `${head(s)}
+   <div class="row" style="margin-top:24px">${s.items.map((x,i)=>A(0,'card',`<div class="num" style="font-size:96px">${i+1}</div><div style="font-size:38px;margin-top:18px;line-height:1.4">${esc(x)}</div>`,9+i*3.4,'pop','style="flex:1"')).join('')}</div>`},
+  closing(s){return `
+   <div class="row" style="flex:1;align-items:center;gap:80px">
+     <svg width="520" height="520" viewBox="0 0 520 520"><g data-in="1" data-a="pop" id="keyg">
+       <circle cx="170" cy="260" r="110" fill="none" stroke="#f2b84b" stroke-width="22"/>
+       <path d="M280 260 H480 M420 260 v60 M460 260 v40" stroke="#f2b84b" stroke-width="22" stroke-linecap="round"/>
+       <text x="170" y="275" text-anchor="middle" font-family="Prompt" font-size="30" font-weight="700" fill="#f2b84b">AES</text></g></svg>
+     <div class="col" style="flex:1">${A(0,'k',esc(s.kicker),0.3,'fade')}
+       ${A(0,'sub','มรดกทางความคิด หรือ กล่องสี่เหลี่ยมในตู้เซฟ',8,'fade','style="font-size:42px"')}
+       ${A(0,'',`<h1 style="font-size:120px;color:#f2b84b">${esc(s.title)}</h1>`,20,'up')}</div>
+   </div>`}
+};
+
+// ---------- build ----------
+const root=document.getElementById('scenes');
+S.forEach((s,i)=>{const d=document.createElement('section');d.className='scene';d.dataset.i=i;d.innerHTML=B[s.kind](s);root.appendChild(d);});
+const sceneEls=[...document.querySelectorAll('.scene')];
+const anim=sceneEls.map(el=>[...el.querySelectorAll('[data-in]')]);
+
+// caption chunks per scene, timed by character share of the scene's speech
+const chunks=S.map((s,i)=>{const words=s.narration.split(/\s+/);const out=[];let cur='';
+  for(const w of words){if((cur+' '+w).trim().length>46&&cur){out.push(cur);cur=w}else cur=(cur+' '+w).trim()}
+  if(cur)out.push(cur);const tot=out.reduce((a,c)=>a+c.length,0);let acc=0;
+  return out.map(c=>{const st=acc/tot;acc+=c.length;return{txt:c,a:st,b:acc/tot}})});
+
+function applyA(el,p,type){const e=ease(p);let tr='',op=e;
+  if(type==='up')tr=`translateY(${(1-e)*40}px)`;
+  else if(type==='left')tr=`translateX(${-(1-e)*60}px)`;
+  else if(type==='right')tr=`translateX(${(1-e)*60}px)`;
+  else if(type==='rise')tr=`translateY(${(1-e)*120}px)`;
+  else if(type==='pop'){const k=p<1?0.6+0.4*e+Math.sin(p*Math.PI)*0.08:1;tr=`scale(${k})`;}
+  if(el instanceof SVGElement){el.setAttribute('opacity',op);el.style.transformBox='fill-box';el.style.transformOrigin='center';el.style.transform=tr;}
+  else{el.style.opacity=op;el.style.transform=tr;}
+}
+
+function seek(t){
+  t=clamp(t,0,total);
+  let cur=T.findIndex(x=>t>=x.start&&t<x.start+x.dur);if(cur<0)cur=T.length-1;
+  sceneEls.forEach((el,i)=>{const x=T[i];const lt=t-x.start;
+    const fadeIn=clamp(lt/0.5),fadeOut=clamp((x.dur-lt)/0.5);
+    const vis=(t>=x.start-0.01&&t<=x.start+x.dur)?Math.min(fadeIn,i===T.length-1?1:fadeOut):0;
+    el.style.opacity=vis;el.style.display=vis>0?'flex':'none';
+    if(vis<=0)return;
+    const at=lt-x.speechStart; // animation clock aligned with speech
+    anim[i].forEach(a=>{const st=parseFloat(a.dataset.in)*x.k;applyA(a,clamp((at-st)/0.7),a.dataset.a)});
+    tick(S[i],el,at,x);
+  });
+  const x=T[cur],sp=(t-x.start-x.speechStart)/x.speechDur;
+  const c=chunks[cur].find(c=>sp>=c.a&&sp<c.b);
+  const cap=document.getElementById('cap');cap.textContent=c?c.txt:'';cap.style.opacity=c?1:0;
+  document.getElementById('bar').style.width=(t/total*100)+'%';
+  document.getElementById('ctr').textContent=`${String(cur+1).padStart(2,'0')} / ${String(S.length).padStart(2,'0')}`;
+  document.getElementById('grid').style.backgroundPosition=`${-t*6}px ${-t*4}px`;
+}
+
+// continuous motion per scene kind (pure functions of local time)
+function tick(s,el,at,x){
+  if(s.kind==='tower'){el.querySelectorAll('.win').forEach(w=>{const r=+w.dataset.r,c=+w.dataset.c;w.setAttribute('opacity',0.18+0.5*Math.max(0,Math.sin(at*1.7+r*0.9+c*1.3)))});}
+  if(s.kind==='cloud'){const g=el.querySelector('#flow');let h='';for(let i=0;i<9;i++){const p=((at*0.35+i/9)%1);if(at<2)break;const y=440-p*230;const xx=310+Math.sin(p*6+i)*60;h+=`<circle cx="${xx}" cy="${y}" r="9" fill="#f2b84b" opacity="${1-p}"/>`}g.innerHTML=h;}
+  if(s.kind==='vault'){const d=el.querySelector('#dial');if(d)d.setAttribute('transform',`rotate(${at*12} 280 280)`);}
+  if(s.kind==='pipeline'){const n=s.steps.length,k=x.k;const prog=clamp((at-3*k)/((n-1)*3.2*k));el.querySelector('#pipeFill').setAttribute('stroke-dashoffset',1400*(1-prog));
+    const f=el.querySelector('#file');f.setAttribute('transform',`translate(${120+prog*1400},${120+Math.sin(at*6)*6})`);f.setAttribute('opacity',at>2.5*k?1:0);}
+  if(s.kind==='gate'){const g=el.querySelector('#facts');let h='';const k=x.k;
+    for(let i=0;i<5;i++){const p=((at*0.22+i/5)%1);if(at<6*k)break;let xx=480+p*680,col='#7fb1e0';
+      const approved=at>12*k; if(xx>740&&!approved)xx=730-i*14; if(xx>900)col='#56c6a2';
+      h+=`<rect x="${xx-16}" y="${194}" width="32" height="32" rx="6" fill="${col}"/>`}
+    g.innerHTML=h;el.querySelector('#check').setAttribute('opacity',at>12*k?1:0);}
+  if(s.kind==='bridge'){const d=el.querySelector('#did');const k=x.k;const p=clamp((at-10*k)/(4*k));
+    const xx=470+p*700,yy=270-Math.sin(Math.PI*p)*170-40;d.setAttribute('transform',`translate(${xx},${yy})`);d.setAttribute('opacity',p>0&&p<1?1:(p>=1?0.95:0));}
+  if(s.kind==='closing'){const g=el.querySelector('#keyg');if(g)g.style.filter=`drop-shadow(0 0 ${20+14*Math.sin(at*2)}px rgba(242,184,75,.6))`;}
+}
+window.__total=total;window.seek=seek;seek(0);
+</script>
+</body>
+</html>
