@@ -3,7 +3,7 @@
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright'); // pre-installed, resolved via NODE_PATH
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -29,19 +29,25 @@ if (stills.length) {
 
 const from = +opt('--from', 0), to = +opt('--to', total);
 const audio = join(here, 'audio', 'narration.wav');
+mkdirSync(dirname(out), { recursive: true });
 const withAudio = existsSync(audio) && from === 0 && to >= total;
 const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'mjpeg', '-i', 'pipe:0',
   ...(withAudio ? ['-i', audio, '-c:a', 'aac', '-b:a', '192k', '-shortest'] : []),
   '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out], { stdio: ['pipe', 'inherit', 'inherit'] });
+let ffExit = null;
+ff.on('close', c => { ffExit = c; });
+ff.stdin.on('error', () => {});
 
 const n = Math.ceil((to - from) * fps);
 for (let i = 0; i < n; i++) {
   await page.evaluate(x => seek(x), from + i / fps);
   const buf = await page.screenshot({ type: 'jpeg', quality: 92 });
-  if (!ff.stdin.write(buf)) await new Promise(r => ff.stdin.once('drain', r));
+  if (ffExit !== null) { await browser.close(); console.error(`\nffmpeg exited (${ffExit}) at frame ${i}`); process.exit(1); }
+  if (!ff.stdin.write(buf)) await new Promise(r => { ff.stdin.once('drain', r); ff.once('close', r); });
   if (i % (fps * 10) === 0) process.stdout.write(`\r${(from + i / fps).toFixed(0)}s / ${to.toFixed(0)}s`);
 }
 ff.stdin.end();
-await new Promise(r => ff.on('close', r));
+if (ffExit === null) await new Promise(r => ff.on('close', r));
+if (ffExit) { await browser.close(); console.error(`ffmpeg failed (${ffExit})`); process.exit(1); }
 await browser.close();
 console.log(`\n${withAudio ? 'with narration' : 'SILENT preview'} -> ${out}`);
